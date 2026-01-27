@@ -1,9 +1,12 @@
 // ============================================
 // CONFIGURATION
 // ============================================
-const WEBHOOK_URL = 'https://n8n.srv1152566.hstgr.cloud/webhook/84ec9b62-a32c-45e0-8068-a796a5682eba';
+const WEBHOOK_URL = 'https://n8n.srv1152566.hstgr.cloud/webhook-test/sumil';
 const ENABLE_WEBHOOK = true;
 const WEBHOOK_TIMEOUT = 5000;
+
+// Company Source - You can change this value from backend
+const COMPANY_SOURCE = 'SUMIL'; // Change this to any value you need
 
 // WhatsApp API Configuration
 const WHATSAPP_API_URL = 'https://wa-dashboard.digicides.in/whatsapp/api/receive_missedcall';
@@ -38,6 +41,12 @@ const LANGUAGE_CODE_MAPPING = {
     'Marathi': 'Mr',
     'Gujarati': 'Gu',
     'English': 'Mr' // Default to Marathi for English
+};
+
+// State to Language Code mapping for API trigger
+const STATE_LANGUAGE_CODE_MAPPING = {
+    'Gujarat': 'Gu',
+    'Maharashtra': 'Mr'
 };
 
 // ============================================
@@ -129,6 +138,8 @@ const districts = {
 // GLOBAL STATE
 // ============================================
 let selectedLanguage = 'English';
+let selectedState = null;
+let whatsappApiTriggered = false; // Track if API has been triggered
 let formData = {};
 
 // ============================================
@@ -143,6 +154,7 @@ function clearForm() {
     document.querySelectorAll('input[type="text"], input[type="tel"], input[type="number"]').forEach(i => i.value = '');
     document.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach(i => i.checked = false);
     document.querySelectorAll('select').forEach(s => s.selectedIndex = 0);
+    whatsappApiTriggered = false; // Reset the flag
 }
 
 // ============================================
@@ -168,8 +180,25 @@ function setupEventListeners() {
     // Mobile input - digits only, max 10
     const mobileInput = document.getElementById('mobile');
     if (mobileInput) {
-        mobileInput.addEventListener('input', (e) => {
+        mobileInput.addEventListener('input', async (e) => {
             e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
+            
+            // Check if we just completed entering a valid mobile number
+            const mobile = e.target.value.trim();
+            console.log('📱 Mobile input changed, length:', mobile.length);
+            
+            if (mobile.length === 10) {
+                const stateSelect = document.getElementById('state');
+                const selectedStateValue = stateSelect ? stateSelect.value : '';
+                console.log('📱 Mobile is 10 digits, checking state:', selectedStateValue);
+                
+                // If state is already selected and API not triggered yet, trigger it now
+                if (selectedStateValue && !whatsappApiTriggered) {
+                    console.log('🚀 Triggering WhatsApp API immediately after mobile completion');
+                    await triggerWhatsAppAPIOnStateSelection(selectedStateValue);
+                    whatsappApiTriggered = true;
+                }
+            }
         });
     }
 
@@ -185,8 +214,8 @@ function setupEventListeners() {
     const otherChk = document.getElementById('otherChk');
     const otherInput = document.getElementById('otherInput');
     if (otherChk && otherInput) {
-        otherChk.addEventListener('change', (e) => {
-            if (e.target.checked) {
+        otherChk.addEventListener('change', () => {
+            if (otherChk.checked) {
                 otherInput.classList.add('show');
             } else {
                 otherInput.classList.remove('show');
@@ -195,16 +224,59 @@ function setupEventListeners() {
         });
     }
 
-    // State change
+    // State change - TRIGGERS WHATSAPP API
     const stateSelect = document.getElementById('state');
     const districtSelect = document.getElementById('district');
-    if (stateSelect && districtSelect) {
-        stateSelect.addEventListener('change', () => {
-            updateDistricts();
+    
+    console.log('🔧 State select element:', stateSelect);
+    console.log('🔧 District select element:', districtSelect);
+    
+    if (stateSelect) {
+        stateSelect.addEventListener('change', async (e) => {
+            console.log('🔄 State change event triggered!');
+            const selectedStateValue = e.target.value;
+            selectedState = selectedStateValue;
+            console.log('🌍 Selected state value:', selectedStateValue);
+            console.log('🔍 whatsappApiTriggered flag:', whatsappApiTriggered);
+            
+            if (selectedStateValue) {
+                // ALWAYS Update districts first (this must happen regardless of mobile number)
+                console.log('📋 Calling updateDistricts with state:', selectedStateValue);
+                updateDistricts(selectedStateValue);
+                console.log('✅ updateDistricts completed');
+                
+                // Check if mobile number is entered and valid for API trigger
+                // Reuse mobileInput from earlier in setupEventListeners
+                const mobile = mobileInput ? mobileInput.value.trim() : '';
+                console.log('📱 Current mobile value:', mobile, '(length:', mobile.length + ')');
+                
+                if (mobile.length !== 10) {
+                    console.log('⚠️ Mobile number not yet complete (' + mobile.length + '/10 digits). WhatsApp API will trigger after entering valid mobile number.');
+                    // Don't trigger API yet, but districts are already updated above
+                } else {
+                    console.log('✅ Mobile is valid (10 digits)');
+                    // Trigger WhatsApp API only once per form session
+                    if (!whatsappApiTriggered) {
+                        console.log('🚀 About to trigger WhatsApp API from state selection');
+                        await triggerWhatsAppAPIOnStateSelection(selectedStateValue);
+                        whatsappApiTriggered = true;
+                        console.log('✅ API triggered, flag set to:', whatsappApiTriggered);
+                    } else {
+                        console.log('⏭️ API already triggered, skipping');
+                    }
+                }
+            } else {
+                // If no state selected, disable and clear districts
+                console.log('❌ No state selected, disabling district dropdown');
+                districtSelect.disabled = true;
+                districtSelect.innerHTML = `<option value="">${translations[selectedLanguage].distSel}</option>`;
+            }
         });
+    } else {
+        console.error('❌ State select element not found!');
     }
 
-    // Submit button
+    // Submit
     const submitBtn = document.getElementById('submitBtn');
     if (submitBtn) {
         submitBtn.addEventListener('click', handleSubmit);
@@ -212,63 +284,152 @@ function setupEventListeners() {
 }
 
 // ============================================
-// TRANSLATIONS
+// WHATSAPP API TRIGGER ON STATE SELECTION
 // ============================================
-function updateTranslations() {
-    const t = translations[selectedLanguage];
+async function triggerWhatsAppAPIOnStateSelection(state) {
+    // Get mobile number from the form
+    const mobile = document.getElementById('mobile')?.value.trim() || '';
     
-    // Update all elements with data-tr attribute
-    document.querySelectorAll('[data-tr]').forEach(el => {
-        const key = el.getAttribute('data-tr');
-        if (t[key]) {
-            if (el.tagName === 'OPTION') {
-                el.textContent = t[key];
-            } else {
-                el.textContent = t[key];
-            }
-        }
-    });
-    
-    // Update placeholders
-    document.querySelectorAll('[data-tr-ph]').forEach(el => {
-        const key = el.getAttribute('data-tr-ph');
-        if (t[key]) {
-            el.placeholder = t[key];
-        }
-    });
-    
-    updateDistricts();
-}
-
-// ============================================
-// UPDATE DISTRICTS
-// ============================================
-function updateDistricts() {
-    const stateSelect = document.getElementById('state');
-    const districtSelect = document.getElementById('district');
-    
-    if (!stateSelect || !districtSelect) return;
-    
-    const selectedState = stateSelect.value;
-    
-    // Clear districts
-    districtSelect.innerHTML = `<option value="">${translations[selectedLanguage].distSel}</option>`;
-    
-    if (!selectedState) {
-        districtSelect.disabled = true;
+    // Only trigger if mobile number is valid (10 digits)
+    if (mobile.length !== 10) {
+        console.log('⏳ WhatsApp API requires valid 10-digit mobile number. Please enter mobile number first.');
         return;
     }
     
-    // Populate districts
-    districtSelect.disabled = false;
-    const districtList = districts[selectedState]?.[selectedLanguage] || [];
+    // Map state to language code for API call (Gu for Gujarat, Mr for Maharashtra)
+    const apiLanguageCode = STATE_LANGUAGE_CODE_MAPPING[state];
     
+    if (!apiLanguageCode) {
+        console.warn('⚠️ Unknown state selected:', state);
+        return;
+    }
+    
+    // Get product used (if already selected, otherwise use 'None')
+    const productSelect = document.getElementById('usedProducts');
+    const productUsed = productSelect && productSelect.value ? productSelect.value : 'None';
+    
+    // Determine campaign name based on state and product
+    let campaignName;
+    if (state === 'Gujarat') {
+        // Gujarat uses Gujarati campaigns
+        campaignName = CAMPAIGN_MAPPING['Gujarati']?.[productUsed] || 'thankgu';
+    } else if (state === 'Maharashtra') {
+        // Maharashtra uses Marathi campaigns
+        campaignName = CAMPAIGN_MAPPING['Marathi']?.[productUsed] || 'thankmr';
+    } else {
+        campaignName = 'thankmr'; // Default
+    }
+    
+    console.log(`🌍 State selected: ${state} - Triggering WhatsApp API with Language Code: ${apiLanguageCode}, Campaign: ${campaignName}`);
+    
+    // Prepare WhatsApp payload
+    const whatsappPayload = {
+        did_no: DID_NO,
+        company: COMPANY,
+        agent_name: AGENT_NAME,
+        language: apiLanguageCode, // 'Gu' or 'Mr'
+        campaign_name: campaignName,
+        caller: mobile
+    };
+    
+    try {
+        console.log('📱 Sending WhatsApp notification with payload:', whatsappPayload);
+
+        const response = await fetch(WHATSAPP_API_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(whatsappPayload)
+        });
+
+        if (response.ok) {
+            console.log('✅ WhatsApp notification sent successfully on state selection');
+            return true;
+        } else {
+            console.warn('⚠️ WhatsApp API returned status:', response.status);
+            const responseText = await response.text();
+            console.warn('Response:', responseText);
+            return false;
+        }
+    } catch (error) {
+        console.error('❌ WhatsApp notification error:', error);
+        return false;
+    }
+}
+
+// ============================================
+// TRANSLATIONS
+// ============================================
+function updateTranslations() {
+    const lang = selectedLanguage;
+    const trans = translations[lang];
+
+    document.querySelectorAll('[data-tr]').forEach(el => {
+        const key = el.getAttribute('data-tr');
+        if (trans[key]) {
+            if (el.tagName === 'INPUT' || el.tagName === 'BUTTON') {
+                if (el.querySelector('[data-tr]')) {
+                    el.querySelector('[data-tr]').textContent = trans[key];
+                } else {
+                    el.textContent = trans[key];
+                }
+            } else {
+                el.textContent = trans[key];
+            }
+        }
+    });
+
+    document.querySelectorAll('[data-tr-ph]').forEach(el => {
+        const key = el.getAttribute('data-tr-ph');
+        if (trans[key]) {
+            el.placeholder = trans[key];
+        }
+    });
+
+    // Update state selection if already selected
+    const stateSelect = document.getElementById('state');
+    if (stateSelect && stateSelect.value) {
+        updateDistricts(stateSelect.value);
+    }
+}
+
+// ============================================
+// DISTRICTS
+// ============================================
+function updateDistricts(state) {
+    console.log('📋 updateDistricts called with state:', state);
+    const districtSelect = document.getElementById('district');
+    console.log('📋 District select element:', districtSelect);
+    
+    if (!districtSelect) {
+        console.error('❌ District select element not found!');
+        return;
+    }
+
+    console.log('📋 Current selectedLanguage:', selectedLanguage);
+    console.log('📋 Before update - disabled:', districtSelect.disabled);
+    
+    districtSelect.disabled = false;
+    console.log('📋 After setting disabled=false:', districtSelect.disabled);
+    
+    districtSelect.innerHTML = `<option value="">${translations[selectedLanguage].distSel}</option>`;
+
+    const lang = selectedLanguage;
+    const districtList = districts[state]?.[lang] || [];
+    
+    console.log('📋 District list for', state, 'in', lang, ':', districtList);
+    console.log('📋 Number of districts:', districtList.length);
+
     districtList.forEach(district => {
         const option = document.createElement('option');
         option.value = district;
         option.textContent = district;
         districtSelect.appendChild(option);
     });
+    
+    console.log('✅ Districts updated. Total options:', districtSelect.options.length);
+    console.log('✅ Final disabled state:', districtSelect.disabled);
 }
 
 // ============================================
@@ -295,40 +456,32 @@ function validateForm() {
 
     // Mobile
     const mobile = document.getElementById('mobile').value.trim();
-    if (!mobile) {
-        showError('mobile', 'Mobile number is required');
-        document.getElementById('mobile').classList.add('error');
-        isValid = false;
-    } else if (!/^\d{10}$/.test(mobile)) {
-        showError('mobile', 'Mobile must be exactly 10 digits');
+    if (!mobile || mobile.length !== 10) {
+        showError('mobile', 'Valid 10-digit mobile number is required');
         document.getElementById('mobile').classList.add('error');
         isValid = false;
     }
 
     // Crops
-    const cropCheckboxes = document.querySelectorAll('input[name="crops"]:checked');
-    if (cropCheckboxes.length === 0) {
+    const selectedCrops = document.querySelectorAll('input[name="crops"]:checked');
+    if (selectedCrops.length === 0) {
         showError('crops', 'Please select at least one crop');
         isValid = false;
     }
-    
-    // If "Other" is selected, check if text is provided
+
+    // If "Other" is checked, validate the input
     const otherChk = document.getElementById('otherChk');
-    const otherCrop = document.getElementById('otherCrop').value.trim();
-    if (otherChk && otherChk.checked && !otherCrop) {
-        showError('crops', 'Please specify the other crop');
-        document.getElementById('otherCrop').classList.add('error');
+    const otherCrop = document.getElementById('otherCrop');
+    if (otherChk && otherChk.checked && otherCrop && !otherCrop.value.trim()) {
+        showError('crops', 'Please specify your crop');
+        otherCrop.classList.add('error');
         isValid = false;
     }
 
     // Acreage
-    const acreage = document.getElementById('acreage').value.trim();
-    if (!acreage) {
-        showError('acreage', 'Land area is required');
-        document.getElementById('acreage').classList.add('error');
-        isValid = false;
-    } else if (parseFloat(acreage) <= 0) {
-        showError('acreage', 'Land area must be greater than 0');
+    const acreage = parseFloat(document.getElementById('acreage').value);
+    if (!acreage || acreage <= 0) {
+        showError('acreage', 'Valid land area is required');
         document.getElementById('acreage').classList.add('error');
         isValid = false;
     }
@@ -414,7 +567,8 @@ function collectFormData() {
         state,
         district,
         place,
-        products_used: usedProducts
+        products_used: usedProducts,
+        Company_Source: COMPANY_SOURCE // Added Company_Source field
     };
 }
 
@@ -474,11 +628,13 @@ async function handleSubmit() {
 
     const data = collectFormData();
     
-    // Send to original webhook
+    // Send to original webhook (now includes Company_Source)
     if (ENABLE_WEBHOOK) {
         try {
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT);
+
+            console.log('📤 Sending data to webhook:', data);
 
             const response = await fetch(WEBHOOK_URL, {
                 method: 'POST',
@@ -499,12 +655,41 @@ async function handleSubmit() {
         }
     }
 
-    // Send WhatsApp notification
-    await sendWhatsAppNotification(
-        data.alternate_mobile,
-        data.language,
-        data.products_used
-    );
+    // Send WhatsApp notification if not already sent (fallback)
+    if (!whatsappApiTriggered && data.state) {
+        console.log('📱 WhatsApp API was not triggered earlier, sending now...');
+        const apiLanguageCode = STATE_LANGUAGE_CODE_MAPPING[data.state];
+        
+        if (apiLanguageCode) {
+            let campaignName;
+            if (data.state === 'Gujarat') {
+                campaignName = CAMPAIGN_MAPPING['Gujarati']?.[data.products_used] || 'thankgu';
+            } else if (data.state === 'Maharashtra') {
+                campaignName = CAMPAIGN_MAPPING['Marathi']?.[data.products_used] || 'thankmr';
+            } else {
+                campaignName = 'thankmr';
+            }
+            
+            const whatsappPayload = {
+                did_no: DID_NO,
+                company: COMPANY,
+                agent_name: AGENT_NAME,
+                language: apiLanguageCode,
+                campaign_name: campaignName,
+                caller: data.alternate_mobile
+            };
+            
+            try {
+                await fetch(WHATSAPP_API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(whatsappPayload)
+                });
+            } catch (error) {
+                console.error('❌ Fallback WhatsApp notification error:', error);
+            }
+        }
+    }
 
     // Show success screen
     showSuccess();
