@@ -1,7 +1,7 @@
 // ============================================
 // CONFIGURATION
 // ============================================
-const WEBHOOK_URL = 'https://n8n.srv1152566.hstgr.cloud/webhook-test/sumil';
+const WEBHOOK_URL = 'https://n8n.srv1152566.hstgr.cloud/webhook/sumil';
 const ENABLE_WEBHOOK = true;
 const WEBHOOK_TIMEOUT = 5000;
 
@@ -704,3 +704,4 @@ function showSuccess() {
     document.getElementById('successScreen').classList.add('show');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
