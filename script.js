@@ -17,22 +17,22 @@ const AGENT_NAME = 'Digicides demo';
 // Campaign Name Mapping based on language and product
 const CAMPAIGN_MAPPING = {
     'Marathi': {
-        'SML': 'thankmr',
+        'SML': 'thankyoumr',
         'Sumil Chemicals': 'thankyoumr',
-        'Both': 'thankmr',
-        'None': 'thankmr'
+        'Both': 'thankyoumr',
+        'None': 'thankyoumr'
     },
     'Gujarati': {
-        'SML': 'thankgu',
+        'SML': 'thankyougu',
         'Sumil Chemicals': 'thankyougu',
-        'Both': 'thankgu',
-        'None': 'thankgu'
+        'Both': 'thankyougu',
+        'None': 'thankyougu'
     },
     'English': {
-        'SML': 'thankmr', // Default to Marathi for English
+        'SML': 'thankyoumr', // Default to Marathi for English
         'Sumil Chemicals': 'thankyoumr',
-        'Both': 'thankmr',
-        'None': 'thankmr'
+        'Both': 'thankyoumr',
+        'None': 'thankyoumr'
     }
 };
 
@@ -312,12 +312,12 @@ async function triggerWhatsAppAPIOnStateSelection(state) {
     let campaignName;
     if (state === 'Gujarat') {
         // Gujarat uses Gujarati campaigns
-        campaignName = CAMPAIGN_MAPPING['Gujarati']?.[productUsed] || 'thankgu';
+        campaignName = CAMPAIGN_MAPPING['Gujarati']?.[productUsed] || 'thankyougu';
     } else if (state === 'Maharashtra') {
         // Maharashtra uses Marathi campaigns
-        campaignName = CAMPAIGN_MAPPING['Marathi']?.[productUsed] || 'thankmr';
+        campaignName = CAMPAIGN_MAPPING['Marathi']?.[productUsed] || 'thankyoumr';
     } else {
-        campaignName = 'thankmr'; // Default
+        campaignName = 'thankyoumr'; // Default
     }
     
     console.log(`🌍 State selected: ${state} - Triggering WhatsApp API with Language Code: ${apiLanguageCode}, Campaign: ${campaignName}`);
@@ -578,7 +578,7 @@ function collectFormData() {
 async function sendWhatsAppNotification(mobile, language, productUsed) {
     try {
         // Get the campaign name based on language and product used
-        const campaignName = CAMPAIGN_MAPPING[language]?.[productUsed] || 'thankmr';
+        const campaignName = CAMPAIGN_MAPPING[language]?.[productUsed] || 'thankyoumr';
         const languageCode = LANGUAGE_CODE_MAPPING[language] || 'Mr';
 
         const whatsappPayload = {
@@ -663,11 +663,11 @@ async function handleSubmit() {
         if (apiLanguageCode) {
             let campaignName;
             if (data.state === 'Gujarat') {
-                campaignName = CAMPAIGN_MAPPING['Gujarati']?.[data.products_used] || 'thankgu';
+                campaignName = CAMPAIGN_MAPPING['Gujarati']?.[data.products_used] || 'thankyougu';
             } else if (data.state === 'Maharashtra') {
-                campaignName = CAMPAIGN_MAPPING['Marathi']?.[data.products_used] || 'thankmr';
+                campaignName = CAMPAIGN_MAPPING['Marathi']?.[data.products_used] || 'thankyoumr';
             } else {
-                campaignName = 'thankmr';
+                campaignName = 'thankyoumr';
             }
             
             const whatsappPayload = {
@@ -704,4 +704,5 @@ function showSuccess() {
     document.getElementById('successScreen').classList.add('show');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
 
